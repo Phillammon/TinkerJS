@@ -10,6 +10,31 @@ import { config } from "./config.js";
 const methods = ["cook", "smith", "cocktail"];
 const pasteMethods = ["combine", "cook", "smith", "cocktail"];
 
+const extractCreatedItems = (response: string): [number, number][] => {
+  const quantitiesByDescId = new Map<number, number>();
+  const itemTablePattern =
+    /<table\b[^>]*\brel=["']([^"']+)["'][^>]*>([\s\S]*?)<\/table>/gi;
+
+  for (const match of response.matchAll(itemTablePattern)) {
+    const rel = match[1]!;
+    const contents = match[2]!;
+    const descIdMatch = contents.match(/descitem\((\d+)\)/);
+    const quantityMatch = rel.match(/(?:^|[&;])n=(\d(?:[\d,]*\d)?)/);
+    if (descIdMatch) {
+      const descId = parseInt(descIdMatch[1]!, 10);
+      const quantity = quantityMatch
+        ? parseInt(quantityMatch[1]!.replace(/,/g, ""), 10)
+        : 1;
+      quantitiesByDescId.set(
+        descId,
+        (quantitiesByDescId.get(descId) ?? 0) + quantity,
+      );
+    }
+  }
+
+  return Array.from(quantitiesByDescId.entries());
+};
+
 export const Tinker: Task = {
   name: "Tinker",
   done: async (client) => {
@@ -249,6 +274,7 @@ const attemptCrafting: (
           config.MAX_CRAFTS_PER_KMAIL,
         );
     let creationResult = null;
+    let creationResponse: string | null = null;
     let usedTea = false;
 
     for (let method of paste ? pasteMethods : methods) {
@@ -264,12 +290,14 @@ const attemptCrafting: (
       });
       creationResult = result.match(/descitem\([0-9]+\)/);
       usedTea = !!result.match(/eff\(\"5b0e09a1f70166801bef5436b5abd745\"\)/);
-      if (creationResult) break;
+      if (creationResult) {
+        creationResponse = result;
+        break;
+      }
     }
     if (creationResult) {
-      const createdItem = await gameData.findItemByDescId(
-        parseInt(creationResult[0].replace(/\D/g, "")),
-      );
+      const primaryDescId = parseInt(creationResult[0].replace(/\D/g, ""));
+      const createdItem = await gameData.findItemByDescId(primaryDescId);
       if (createdItem) {
         const attemptedCrafts = componentQuantity;
         const successfulCrafts = craftsToAttempt;
@@ -294,16 +322,45 @@ const attemptCrafting: (
           );
           state.save();
         }
-        const itemsToReturn = items
-          .map(([item, count]) => [
-            item,
-            count -
-              (items.length === 1 ? successfulCrafts * 2 : successfulCrafts),
-          ])
-          .filter(([_item, count]) => (count as number) > 0);
+        const itemsToReturn: [Item, number][] = items
+          .map(
+            ([item, count]) =>
+              [
+                item,
+                count -
+                  (items.length === 1
+                    ? successfulCrafts * 2
+                    : successfulCrafts),
+              ] as [Item, number],
+          )
+          .filter(([_item, count]) => count > 0);
         let message = "";
         if (createdItem.tradeable) {
-          itemsToReturn.push([createdItem, successfulCrafts]);
+          const createdItems = extractCreatedItems(creationResponse ?? "");
+          const primaryCreatedItem = createdItems.find(
+            ([descId]) => descId === primaryDescId,
+          );
+          if (primaryCreatedItem) {
+            if (successfulCrafts > 1 && primaryCreatedItem[1] === 1) {
+              primaryCreatedItem[1] = successfulCrafts;
+            }
+          } else {
+            createdItems.push([primaryDescId, successfulCrafts]);
+          }
+
+          for (const [descId, quantity] of createdItems) {
+            const item = await gameData.findItemByDescId(descId);
+            if (!item?.tradeable) continue;
+
+            const existingItem = itemsToReturn.find(
+              ([returnedItem]) => returnedItem.id === item.id,
+            );
+            if (existingItem) {
+              existingItem[1] += quantity;
+            } else {
+              itemsToReturn.push([item, quantity]);
+            }
+          }
           if (successfulCrafts === attemptedCrafts) {
             message = `Successfully crafted ${successfulCrafts}x ${successfulCrafts > 1 ? (createdItem.plural ?? createdItem.name) : createdItem.name}`;
           } else {

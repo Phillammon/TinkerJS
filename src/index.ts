@@ -9,6 +9,7 @@ const kolClient = new Client(config.KOL_USER, config.KOL_PASS);
 await kolClient.login();
 await kolClient.loadGameData();
 await loadRelevantItemsAndEffects();
+
 let state = new TinkerState(config.STATE_FILE);
 state.save();
 
