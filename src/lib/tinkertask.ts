@@ -304,10 +304,10 @@ const processChalk: (
   craftsAdded: number;
   bankedCrafts: number;
 }> = async (id, chalk, client, state) => {
-  const newCrafts =
-    (state.bankedMap.get(id) ?? 0) + config.CRAFTS_PER_CHALK * chalk;
-  state.bankedMap.set(id, newCrafts);
-  state.save();
+  const newCrafts = state.addBankedCrafts(
+    id,
+    config.CRAFTS_PER_CHALK * chalk,
+  );
   return {
     chalkFound: chalk,
     craftsAdded: chalk * config.CRAFTS_PER_CHALK,
@@ -340,8 +340,8 @@ const attemptCrafting: (
       craftsAttempted: 0,
       craftsSuccessful: 0,
       yieldedItems: items,
-      remainingBanked: state.bankedMap.get(id) ?? 0,
-      remainingDaily: state.todayMap.get(id) ?? 100,
+      remainingBanked: state.getBankedCrafts(id),
+      remainingDaily: state.getDailyCrafts(id),
       dailyCraftsSpent: 0,
       bankedCraftsSpent: 0,
     };
@@ -349,8 +349,7 @@ const attemptCrafting: (
     let components = items.map(([item]) => item);
     let componentQuantity = Math.min(...items.map(([_item, count]) => count));
     let availableCrafts =
-      (state.todayMap.get(id) ?? config.DAILY_FREE_CRAFTS) +
-      (state.bankedMap.get(id) ?? 0);
+      state.getDailyCrafts(id) + state.getBankedCrafts(id);
     if (components.length === 1) {
       components = [components[0] as Item, components[0] as Item];
       componentQuantity = Math.floor(componentQuantity / 2);
@@ -361,8 +360,8 @@ const attemptCrafting: (
         craftsAttempted: 0,
         craftsSuccessful: 0,
         yieldedItems: items,
-        remainingBanked: state.bankedMap.get(id) ?? 0,
-        remainingDaily: state.todayMap.get(id) ?? config.DAILY_FREE_CRAFTS,
+        remainingBanked: state.getBankedCrafts(id),
+        remainingDaily: state.getDailyCrafts(id),
         dailyCraftsSpent: 0,
         bankedCraftsSpent: 0,
       };
@@ -419,7 +418,7 @@ const attemptCrafting: (
         const successfulCrafts = craftsToAttempt;
         const dailyCraftsSpent = usedTea
           ? Math.min(
-              state.todayMap.get(id) ?? config.DAILY_FREE_CRAFTS,
+              state.getDailyCrafts(id),
               successfulCrafts,
             )
           : 0;
@@ -427,16 +426,7 @@ const attemptCrafting: (
           ? successfulCrafts - dailyCraftsSpent
           : 0;
         if (usedTea) {
-          state.todayMap.set(
-            id,
-            (state.todayMap.get(id) ?? config.DAILY_FREE_CRAFTS) -
-              dailyCraftsSpent,
-          );
-          state.bankedMap.set(
-            id,
-            (state.bankedMap.get(id) ?? 0) - bankedCraftsSpent,
-          );
-          state.save();
+          state.spendCrafts(id, dailyCraftsSpent, bankedCraftsSpent);
         }
         const itemsToReturn: [Item, number][] = items
           .map(
@@ -499,8 +489,8 @@ const attemptCrafting: (
           craftsAttempted: attemptedCrafts,
           craftsSuccessful: successfulCrafts,
           yieldedItems: itemsToReturn as [Item, number][],
-          remainingBanked: state.bankedMap.get(id) ?? 0,
-          remainingDaily: state.todayMap.get(id) ?? config.DAILY_FREE_CRAFTS,
+          remainingBanked: state.getBankedCrafts(id),
+          remainingDaily: state.getDailyCrafts(id),
           dailyCraftsSpent: dailyCraftsSpent,
           bankedCraftsSpent: bankedCraftsSpent,
         };
@@ -519,8 +509,8 @@ const attemptCrafting: (
         craftsAttempted: 0,
         craftsSuccessful: 0,
         yieldedItems: items,
-        remainingBanked: state.bankedMap.get(id) ?? 0,
-        remainingDaily: state.todayMap.get(id) ?? config.DAILY_FREE_CRAFTS,
+        remainingBanked: state.getBankedCrafts(id),
+        remainingDaily: state.getDailyCrafts(id),
         dailyCraftsSpent: 0,
         bankedCraftsSpent: 0,
       };
@@ -537,8 +527,8 @@ const attemptCrafting: (
     craftsAttempted: 0,
     craftsSuccessful: 0,
     yieldedItems: items,
-    remainingBanked: state.bankedMap.get(id) ?? 0,
-    remainingDaily: state.todayMap.get(id) ?? 100,
+    remainingBanked: state.getBankedCrafts(id),
+    remainingDaily: state.getDailyCrafts(id),
     dailyCraftsSpent: 0,
     bankedCraftsSpent: 0,
   };

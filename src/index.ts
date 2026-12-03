@@ -8,7 +8,7 @@ import { log } from "./lib/logger.js";
 
 const kolClient = new Client(config.KOL_USER, config.KOL_PASS);
 log.info("Starting TinkerJS", {
-  stateFile: config.STATE_FILE,
+  databaseFile: config.DATABASE_FILE,
   loopDelaySeconds: config.LOOP_DELAY,
   debug: config.DEBUG,
 });
@@ -18,8 +18,7 @@ await kolClient.loadGameData();
 await loadRelevantItemsAndEffects();
 log.info("Loaded game data and relevant items");
 
-let state = new TinkerState(config.STATE_FILE);
-state.save();
+const state = new TinkerState(config.DATABASE_FILE);
 
 const runTinker = async () => {
   let loopIteration = 0;

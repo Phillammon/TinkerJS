@@ -7,9 +7,9 @@ export const schema = {
     default: false,
   },
 
-  STATE_FILE: {
+  DATABASE_FILE: {
     type: String,
-    default: "tinker_crafts.json",
+    default: "./data/tinker.sqlite",
   },
 
   // Credentials

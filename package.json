@@ -4,8 +4,10 @@
   "description": "",
   "main": "dist/index.js",
   "scripts": {
-    "start": "node --import tsx ./src/index.ts",
-    "dev": "DEBUG=true tsx watch ./src/index.ts"
+    "build": "tsc --noEmit false --outDir dist --rootDir src",
+    "start": "node dist/index.js",
+    "dev": "DEBUG=true tsx watch ./src/index.ts",
+    "import-state": "node dist/import-state.js"
   },
   "repository": {
     "type": "git",
@@ -20,11 +22,13 @@
   },
   "homepage": "https://github.com/Phillammon/TinkerJS#readme",
   "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^25.9.3",
     "tsx": "^4.22.4",
     "typescript": "^6.0.3"
   },
   "dependencies": {
+    "better-sqlite3": "^13.2.0",
     "kol.js": "^0.15.9",
     "ts-dotenv": "^0.9.1"
   }

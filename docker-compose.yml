@@ -1,0 +1,14 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    init: true
+    env_file:
+      - .env
+    environment:
+      DATABASE_FILE: /app/data/tinker.sqlite
+    volumes:
+      - tinker-data:/app/data
+
+volumes:
+  tinker-data:

@@ -81,6 +81,10 @@ out
 # Nuxt.js build / generate output
 .nuxt
 dist
+data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
 .output
 
 # Gatsby files
