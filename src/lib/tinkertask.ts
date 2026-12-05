@@ -6,6 +6,7 @@ import { KmailMessage } from "kol.js/domains/KmailMailbox";
 import { relevantItemsAndEffects } from "./gameconstants.js";
 import { TinkerState } from "./state.js";
 import { config } from "./config.js";
+import { log } from "./logger.js";
 
 const methods = ["cook", "smith", "cocktail"];
 const pasteMethods = ["combine", "cook", "smith", "cocktail"];
@@ -41,16 +42,38 @@ export const Tinker: Task = {
     return !(await client.kmail.fetch()).length;
   },
   execute: async (client, state) => {
-    const mailToProcess = (await client.kmail.fetch())[0] as KmailMessage;
-    const player = (await mailToProcess?.who.fetch()) as Player.Profiled;
-    console.log(`Processing Kmail from ${player.name}`);
+    const currentMail = await client.kmail.fetch();
+    log.info("Tinker mail queue sampled", {
+      messageCount: currentMail.length,
+      messageIds: currentMail.slice(0, 10).map((mail) => mail.id),
+    });
+    const mailToProcess = currentMail[0] as KmailMessage | undefined;
+    if (!mailToProcess) {
+      log.warn("Tinker execute found no message after done check");
+      return false;
+    }
+    const player = (await mailToProcess.who.fetch()) as Player.Profiled;
+    log.info(`Processing Kmail ${mailToProcess.id} from ${player.name} (${player.id})`);
     console.log(
       `Message: ${mailToProcess.msg}${mailToProcess.insideNote ? `\n\n${mailToProcess.insideNote}` : ""}`,
     );
     const { chalk, paste, otherItems, hasUnopenedPackage } =
       extractItemsFromKmail(mailToProcess);
+    log.debug("Extracted Kmail contents", {
+      messageId: mailToProcess.id,
+      playerId: player.id,
+      chalk,
+      paste,
+      itemCount: otherItems.reduce((total, [, quantity]) => total + quantity, 0),
+      distinctItemCount: otherItems.length,
+      hasUnopenedPackage,
+    });
     if (hasUnopenedPackage) {
-      console.log("Detected unopened gift package, rerunning package opening.");
+      log.warn(`Kmail ${mailToProcess.id} contains only unopened gift packages; rerunning package opening`, {
+        packageCount: Array.from(mailToProcess.items.entries())
+          .filter(([item]) => relevantItemsAndEffects.PACKAGES.includes(item))
+          .reduce((total, [, quantity]) => total + quantity, 0),
+      });
       return false;
     }
     if (chalk) {
@@ -68,11 +91,15 @@ export const Tinker: Task = {
         relevantItemsAndEffects.PRANK_ITEMS.includes(item),
       )
     ) {
-      console.log(`Blocking Prank Item Sender ${player.name}`);
+      log.warn(`Blocking Prank Item Sender ${player.name} (${player.id})`, {
+        messageId: mailToProcess.id,
+        prankItems: otherItems.filter(([item]) => relevantItemsAndEffects.PRANK_ITEMS.includes(item)).map(([item]) => item.name),
+      });
       await client.chat.macro(`/baleet ${player.name}`);
       await client.kmail.delete([mailToProcess.id]);
       return true;
     }
+    const craftStarted = Date.now();
     const chalkResult = await processChalk(player.id, chalk, client, state);
 
     const craftResult = await attemptCrafting(
@@ -82,6 +109,16 @@ export const Tinker: Task = {
       client,
       state,
     );
+    log.info(`Finished crafting for Kmail ${mailToProcess.id}`, {
+      playerId: player.id,
+      elapsedMs: Date.now() - craftStarted,
+      craftsAttempted: craftResult.craftsAttempted,
+      craftsSuccessful: craftResult.craftsSuccessful,
+      yieldedItemCount: craftResult.yieldedItems.reduce((total, [, quantity]) => total + quantity, 0),
+      chalkFound: chalkResult.chalkFound,
+      remainingDaily: craftResult.remainingDaily,
+      remainingBanked: craftResult.remainingBanked,
+    });
 
     const chalkMessage = chalkResult.chalkFound
       ? `Detected ${chalkResult.chalkFound} handful${chalkResult.chalkFound === 1 ? "" : "s"} of hand chalk. ${chalkResult.craftsAdded} crafts were added to your banked crafts pool.`
@@ -89,7 +126,9 @@ export const Tinker: Task = {
     const craftMessage = `${craftResult.result}\n\n${craftResult.bankedCraftsSpent || craftResult.dailyCraftsSpent ? `This cost ${craftResult.dailyCraftsSpent} of your daily crafts${craftResult.craftsSuccessful > craftResult.dailyCraftsSpent ? ` and ${craftResult.bankedCraftsSpent} of your banked crafts` : ""}.` : "This did not cost any of your daily or banked crafts."}`;
     const remainingMessage = `You currently have ${craftResult.remainingDaily} daily craft${craftResult.remainingDaily === 1 ? "" : "s"} and ${craftResult.remainingBanked} banked craft${craftResult.remainingBanked === 1 ? "" : "s"} available. (You can send me handfuls of hand chalk to bank ${config.CRAFTS_PER_CHALK} crafts per handful)`;
 
+    log.debug(`Deleting processed Kmail ${mailToProcess.id}`);
     await client.kmail.delete([mailToProcess.id]);
+    log.info(`Deleted processed Kmail ${mailToProcess.id}`);
 
     if (
       player.inHardcore ||
@@ -277,6 +316,12 @@ const attemptCrafting: (
     let creationResponse: string | null = null;
     let usedTea = false;
 
+    log.debug(`Attempting ${craftsToAttempt} crafts for player ${id}`, {
+      componentIds: components.map((item) => item.id),
+      paste,
+      availableCrafts,
+      methods: paste ? pasteMethods : methods,
+    });
     for (let method of paste ? pasteMethods : methods) {
       const result = await client.fetchText("craft.php", {
         method: "POST",
@@ -292,6 +337,10 @@ const attemptCrafting: (
       usedTea = !!result.match(/eff\(\"5b0e09a1f70166801bef5436b5abd745\"\)/);
       if (creationResult) {
         creationResponse = result;
+        log.debug(`Craft method ${method} succeeded for player ${id}`, {
+          descIds: extractCreatedItems(result).map(([descId, quantity]) => ({ descId, quantity })),
+          usedTea,
+        });
         break;
       }
     }
@@ -390,6 +439,11 @@ const attemptCrafting: (
         };
       }
     } else {
+      log.warn(`No craft result found for player ${id}`, {
+        craftsToAttempt,
+        componentIds: components.map((item) => item.id),
+        paste,
+      });
       return {
         result:
           items.length === 1
