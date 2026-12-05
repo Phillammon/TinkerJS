@@ -53,10 +53,14 @@ export const Tinker: Task = {
       return false;
     }
     const player = (await mailToProcess.who.fetch()) as Player.Profiled;
-    log.info(`Processing Kmail ${mailToProcess.id} from ${player.name} (${player.id})`);
-    console.log(
-      `Message: ${mailToProcess.msg}${mailToProcess.insideNote ? `\n\n${mailToProcess.insideNote}` : ""}`,
+    log.info(
+      `Processing Kmail ${mailToProcess.id} from ${player.name} (${player.id})`,
     );
+    log.debug("Kmail message contents", {
+      messageId: mailToProcess.id,
+      message: mailToProcess.msg,
+      insideNote: mailToProcess.insideNote,
+    });
     const { chalk, paste, otherItems, hasUnopenedPackage } =
       extractItemsFromKmail(mailToProcess);
     log.debug("Extracted Kmail contents", {
@@ -77,13 +81,16 @@ export const Tinker: Task = {
       return false;
     }
     if (chalk) {
-      console.log(`Detected ${chalk} chalk`);
+      log.debug(`Detected ${chalk} chalk`, { messageId: mailToProcess.id });
     }
     if (otherItems.length) {
-      console.log(`Detected items:`);
-      for (let item of otherItems) {
-        console.log(`- ${item[1]}x ${item[0].name}`);
-      }
+      log.debug("Detected crafting items", {
+        messageId: mailToProcess.id,
+        items: otherItems.map(([item, quantity]) => ({
+          item: item.name,
+          quantity,
+        })),
+      });
     }
 
     if (
@@ -187,10 +194,13 @@ export const Tinker: Task = {
     }
 
     if (craftResult.yieldedItems.length) {
-      console.log(`Yielded and returned items:`);
-      for (let item of craftResult.yieldedItems) {
-        console.log(`- ${item[1]}x ${item[0].name}`);
-      }
+      log.debug("Yielded and returned items", {
+        messageId: mailToProcess.id,
+        items: craftResult.yieldedItems.map(([item, quantity]) => ({
+          item: item.name,
+          quantity,
+        })),
+      });
     }
     return true;
   },
@@ -459,7 +469,11 @@ const attemptCrafting: (
       };
     }
   }
-  console.log("Something went extremely wrong while tinkering");
+  log.error("Reached an unexpected state while tinkering", {
+    playerId: id,
+    itemIds: items.map(([item]) => item.id),
+    paste,
+  });
   return {
     result:
       "In theory it should not be possible to ever reach this message. If you are reading this, please contact Phillammon (#2393910) and tell him what you did.",
