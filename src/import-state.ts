@@ -1,5 +1,6 @@
 import { config } from "./lib/config.js";
 import { TinkerState } from "./lib/state.js";
+import { log } from "./lib/logger.js";
 
 const historicalJson = process.argv[2];
 if (!historicalJson) {
@@ -11,7 +12,7 @@ if (!historicalJson) {
 const state = new TinkerState(config.DATABASE_FILE);
 try {
   const importedPlayers = state.importHistoricalJson(historicalJson);
-  console.log(`Imported craft state for ${importedPlayers} players.`);
+  log.info(`Imported craft state for ${importedPlayers} players.`);
 } finally {
   state.close();
 }
