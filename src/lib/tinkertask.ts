@@ -63,6 +63,17 @@ export const Tinker: Task = {
     });
     const { chalk, paste, otherItems, hasUnopenedPackage } =
       extractItemsFromKmail(mailToProcess);
+    log.info("Tinker task inputs", {
+      messageId: mailToProcess.id,
+      playerId: player.id,
+      items: Array.from(mailToProcess.items.entries()).map(([item, quantity]) => ({
+        item: item.name,
+        quantity,
+      })),
+      meat: mailToProcess.meat,
+      chalk,
+      paste,
+    });
     log.debug("Extracted Kmail contents", {
       messageId: mailToProcess.id,
       playerId: player.id,
@@ -116,11 +127,17 @@ export const Tinker: Task = {
       client,
       state,
     );
-    log.info(`Finished crafting for Kmail ${mailToProcess.id}`, {
+    log.info(`Tinker task outputs for Kmail ${mailToProcess.id}`, {
       playerId: player.id,
       elapsedMs: Date.now() - craftStarted,
       craftsAttempted: craftResult.craftsAttempted,
       craftsSuccessful: craftResult.craftsSuccessful,
+      result: craftResult.result,
+      yieldedItems: craftResult.yieldedItems.map(([item, quantity]) => ({
+        item: item.name,
+        quantity,
+      })),
+      returnedMeat: mailToProcess.meat,
       yieldedItemCount: craftResult.yieldedItems.reduce((total, [, quantity]) => total + quantity, 0),
       chalkFound: chalkResult.chalkFound,
       remainingDaily: craftResult.remainingDaily,
@@ -132,25 +149,37 @@ export const Tinker: Task = {
       : null;
     const craftMessage = `${craftResult.result}\n\n${craftResult.bankedCraftsSpent || craftResult.dailyCraftsSpent ? `This cost ${craftResult.dailyCraftsSpent} of your daily crafts${craftResult.craftsSuccessful > craftResult.dailyCraftsSpent ? ` and ${craftResult.bankedCraftsSpent} of your banked crafts` : ""}.` : "This did not cost any of your daily or banked crafts."}`;
     const remainingMessage = `You currently have ${craftResult.remainingDaily} daily craft${craftResult.remainingDaily === 1 ? "" : "s"} and ${craftResult.remainingBanked} banked craft${craftResult.remainingBanked === 1 ? "" : "s"} available. (You can send me handfuls of hand chalk to bank ${config.CRAFTS_PER_CHALK} crafts per handful)`;
+    const usesGiftPackages =
+      player.inHardcore ||
+      player.inRonin ||
+      player.path === "Legacy of Loathing";
+    const yieldMessage = craftResult.yieldedItems.reduce(
+      (acc, curr) => `${acc}\n- ${curr[1]}x ${(curr[0] as Item).name}`,
+      "As you are in Ronin, Hardcore, or Legacy of Loathing, you will recieve the following back in gift packages:",
+    );
+    const replyMessage = `${chalkMessage ? `${chalkMessage}\n\n` : ""}${craftMessage}\n\n${usesGiftPackages && craftResult.yieldedItems.length ? `${yieldMessage}\n\n` : ""}${remainingMessage}\n\nThank you for tinkering. Have a nice day!`;
 
     log.debug(`Deleting processed Kmail ${mailToProcess.id}`);
     await client.kmail.delete([mailToProcess.id]);
     log.info(`Deleted processed Kmail ${mailToProcess.id}`);
 
-    if (
-      player.inHardcore ||
-      player.inRonin ||
-      player.path === "Legacy of Loathing"
-    ) {
-      const yieldMessage = craftResult.yieldedItems.reduce(
-        (acc, curr) => `${acc}\n- ${curr[1]}x ${(curr[0] as Item).name}`,
-        "As you are in Ronin, Hardcore, or Legacy of Loathing, you will recieve the following back in gift packages:",
-      );
-      await client.kmail.send(
-        player.id,
-        `${chalkMessage ? `${chalkMessage}\n\n` : ""}${craftMessage}\n\n${craftResult.yieldedItems.length ? `${yieldMessage}\n\n` : ""}${remainingMessage}\n\nThank you for tinkering. Have a nice day!`,
-      );
+    if (usesGiftPackages) {
+      log.info("Sending Tinker reply kmail", {
+        messageId: mailToProcess.id,
+        recipientId: player.id,
+        message: replyMessage,
+      });
+      await client.kmail.send(player.id, replyMessage);
+      log.info("Sent Tinker reply kmail", {
+        messageId: mailToProcess.id,
+        recipientId: player.id,
+      });
       for (let [item, quantity] of craftResult.yieldedItems) {
+        log.info("Sending Tinker gift package", {
+          messageId: mailToProcess.id,
+          recipientId: player.id,
+          items: [{ item: item.name, quantity }],
+        });
         await client.fetchText("town_sendgift.php", {
           method: "POST",
           form: {
@@ -166,7 +195,17 @@ export const Tinker: Task = {
             action: "Yep.",
           },
         });
+        log.info("Sent Tinker gift package", {
+          messageId: mailToProcess.id,
+          recipientId: player.id,
+          items: [{ item: item.name, quantity }],
+        });
         if (mailToProcess.meat) {
+          log.info("Sending Tinker meat gift package", {
+            messageId: mailToProcess.id,
+            recipientId: player.id,
+            meat: mailToProcess.meat,
+          });
           await client.fetchText("town_sendgift.php", {
             method: "POST",
             form: {
@@ -180,17 +219,35 @@ export const Tinker: Task = {
               action: "Yep.",
             },
           });
+          log.info("Sent Tinker meat gift package", {
+            messageId: mailToProcess.id,
+            recipientId: player.id,
+            meat: mailToProcess.meat,
+          });
         }
       }
     } else {
-      await client.kmail.send(
-        player.id,
-        `${chalkMessage ? `${chalkMessage}\n\n` : ""}${craftMessage}\n\n${remainingMessage}\n\nThank you for tinkering. Have a nice day!`,
-        {
-          items: new Map(craftResult.yieldedItems),
-          ...(mailToProcess.meat ? { meat: mailToProcess.meat } : {}),
-        },
-      );
+      const returnedItems = craftResult.yieldedItems.map(([item, quantity]) => ({
+        item: item.name,
+        quantity,
+      }));
+      log.info("Sending Tinker reply kmail", {
+        messageId: mailToProcess.id,
+        recipientId: player.id,
+        message: replyMessage,
+        items: returnedItems,
+        meat: mailToProcess.meat,
+      });
+      await client.kmail.send(player.id, replyMessage, {
+        items: new Map(craftResult.yieldedItems),
+        ...(mailToProcess.meat ? { meat: mailToProcess.meat } : {}),
+      });
+      log.info("Sent Tinker reply kmail", {
+        messageId: mailToProcess.id,
+        recipientId: player.id,
+        items: returnedItems,
+        meat: mailToProcess.meat,
+      });
     }
 
     if (craftResult.yieldedItems.length) {
