@@ -7,13 +7,30 @@ import { TinkerState } from "./lib/state.js";
 import { log } from "./lib/logger.js";
 
 const kolClient = new Client(config.KOL_USER, config.KOL_PASS);
+kolClient.on("login", (player) => {
+  log.info("Kol client entered logged-in state", {
+    playerId: player.playerId,
+  });
+});
+kolClient.on("logout", (player) => {
+  log.warn("Kol client entered logged-out state", {
+    playerId: player.playerId,
+  });
+});
+kolClient.on("rollover", (date) => {
+  log.info("Kol client detected rollover", { date: date.toISOString() });
+});
 log.info("Starting TinkerJS", {
   stateFile: config.STATE_FILE,
   loopDelaySeconds: config.LOOP_DELAY,
   debug: config.DEBUG,
 });
-await kolClient.login();
-log.info("Kol login succeeded");
+const loginSucceeded = await kolClient.login();
+if (!loginSucceeded) {
+  log.warn("Initial Kol login failed");
+} else {
+  log.info("Kol login succeeded");
+}
 await kolClient.loadGameData();
 await loadRelevantItemsAndEffects();
 log.info("Loaded game data and relevant items");
@@ -29,11 +46,22 @@ const runTinker = async () => {
     if (kolClient.isRollover()) {
       log.info("Rollover detected; waiting for rollover to end");
       await kolClient.waitForRolloverEnd();
-      await kolClient.login();
+      log.info("Rollover wait finished; attempting Kol login");
+      const rolloverLoginSucceeded = await kolClient.login();
+      if (!rolloverLoginSucceeded) {
+        log.warn("Kol login after rollover failed");
+      } else {
+        log.info("Kol login after rollover succeeded");
+      }
     }
     try {
       log.debug("Refreshing session and inventory data");
-      await kolClient.checkLoggedIn();
+      const sessionValid = await kolClient.checkLoggedIn();
+      if (!sessionValid) {
+        log.warn("Kol session check failed; the next request may trigger recovery", {
+          rollover: kolClient.isRollover(),
+        });
+      }
       await kolClient.inventory.get.refresh();
       log.debug("Data refresh succeeded", {
         hp: kolClient.hp,
@@ -43,6 +71,9 @@ const runTinker = async () => {
       });
     } catch (e) {
       log.error("Data refresh failed", e);
+      log.warn("Data refresh failure context", {
+        rollover: kolClient.isRollover(),
+      });
       await new Promise((resolve) => {
         setTimeout(resolve, 1000 * config.LOOP_DELAY);
       });
