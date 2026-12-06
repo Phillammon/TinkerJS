@@ -58,7 +58,7 @@ const runTinker = async () => {
       log.debug("Refreshing session and inventory data");
       const sessionValid = await kolClient.checkLoggedIn();
       if (!sessionValid) {
-        log.warn("Kol session check failed; the next request may trigger recovery", {
+        log.warn("Kol session check failed; inventory refresh may trigger recovery", {
           rollover: kolClient.isRollover(),
         });
       }
