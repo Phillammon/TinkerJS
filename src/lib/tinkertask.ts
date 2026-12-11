@@ -52,7 +52,9 @@ export const Tinker: Task = {
       log.warn("Tinker execute found no message after done check");
       return false;
     }
-    const player = (await mailToProcess.who.fetch()) as Player.Profiled;
+    const player = (await mailToProcess.who.fetch({
+      cache: false,
+    })) as Player.Profiled;
     log.info(
       `Processing Kmail ${mailToProcess.id} from ${player.name} (${player.id})`,
     );
@@ -66,10 +68,12 @@ export const Tinker: Task = {
     log.info("Tinker task inputs", {
       messageId: mailToProcess.id,
       playerId: player.id,
-      items: Array.from(mailToProcess.items.entries()).map(([item, quantity]) => ({
-        item: item.name,
-        quantity,
-      })),
+      items: Array.from(mailToProcess.items.entries()).map(
+        ([item, quantity]) => ({
+          item: item.name,
+          quantity,
+        }),
+      ),
       meat: mailToProcess.meat,
       chalk,
       paste,
@@ -79,16 +83,22 @@ export const Tinker: Task = {
       playerId: player.id,
       chalk,
       paste,
-      itemCount: otherItems.reduce((total, [, quantity]) => total + quantity, 0),
+      itemCount: otherItems.reduce(
+        (total, [, quantity]) => total + quantity,
+        0,
+      ),
       distinctItemCount: otherItems.length,
       hasUnopenedPackage,
     });
     if (hasUnopenedPackage) {
-      log.warn(`Kmail ${mailToProcess.id} contains only unopened gift packages; rerunning package opening`, {
-        packageCount: Array.from(mailToProcess.items.entries())
-          .filter(([item]) => relevantItemsAndEffects.PACKAGES.includes(item))
-          .reduce((total, [, quantity]) => total + quantity, 0),
-      });
+      log.warn(
+        `Kmail ${mailToProcess.id} contains only unopened gift packages; rerunning package opening`,
+        {
+          packageCount: Array.from(mailToProcess.items.entries())
+            .filter(([item]) => relevantItemsAndEffects.PACKAGES.includes(item))
+            .reduce((total, [, quantity]) => total + quantity, 0),
+        },
+      );
       return false;
     }
     if (chalk) {
@@ -111,7 +121,11 @@ export const Tinker: Task = {
     ) {
       log.warn(`Blocking Prank Item Sender ${player.name} (${player.id})`, {
         messageId: mailToProcess.id,
-        prankItems: otherItems.filter(([item]) => relevantItemsAndEffects.PRANK_ITEMS.includes(item)).map(([item]) => item.name),
+        prankItems: otherItems
+          .filter(([item]) =>
+            relevantItemsAndEffects.PRANK_ITEMS.includes(item),
+          )
+          .map(([item]) => item.name),
       });
       await client.chat.macro(`/baleet ${player.name}`);
       await client.kmail.delete([mailToProcess.id]);
@@ -138,7 +152,10 @@ export const Tinker: Task = {
         quantity,
       })),
       returnedMeat: mailToProcess.meat,
-      yieldedItemCount: craftResult.yieldedItems.reduce((total, [, quantity]) => total + quantity, 0),
+      yieldedItemCount: craftResult.yieldedItems.reduce(
+        (total, [, quantity]) => total + quantity,
+        0,
+      ),
       chalkFound: chalkResult.chalkFound,
       remainingDaily: craftResult.remainingDaily,
       remainingBanked: craftResult.remainingBanked,
@@ -227,10 +244,12 @@ export const Tinker: Task = {
         }
       }
     } else {
-      const returnedItems = craftResult.yieldedItems.map(([item, quantity]) => ({
-        item: item.name,
-        quantity,
-      }));
+      const returnedItems = craftResult.yieldedItems.map(
+        ([item, quantity]) => ({
+          item: item.name,
+          quantity,
+        }),
+      );
       log.info("Sending Tinker reply kmail", {
         messageId: mailToProcess.id,
         recipientId: player.id,
@@ -405,7 +424,10 @@ const attemptCrafting: (
       if (creationResult) {
         creationResponse = result;
         log.debug(`Craft method ${method} succeeded for player ${id}`, {
-          descIds: extractCreatedItems(result).map(([descId, quantity]) => ({ descId, quantity })),
+          descIds: extractCreatedItems(result).map(([descId, quantity]) => ({
+            descId,
+            quantity,
+          })),
           usedTea,
         });
         break;
